@@ -10,7 +10,9 @@ build with self-hosted push for iOS (for example the `fjfuen/foop` fork, 12.1.6 
 
 ## What you get
 
-One Home Assistant device per strap per phone (for example `NOOP WHOOP 4C0810001 (3a34)`), with sensors:
+One Home Assistant device per phone (for example `NOOP WHOOP (3a34)`). NOOP keeps a re-added strap's history
+under two ids (`my-whoop` and `whoop-<serial>`) and its screens combine them; this integration combines them
+the same way, so you get one device with sensors:
 
 | Sensor | Unit | Notes |
 |---|---|---|

@@ -15,6 +15,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import PERCENTAGE, UnitOfEnergy, UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -24,47 +25,65 @@ from .const import COMPUTED_SUFFIX, DOMAIN, SIGNAL_DATA_UPDATED
 from .receiver import parse_scope_key
 
 
+WHOOP_GROUP = "whoop"
+
+
+def _base(device_id: str) -> str:
+    return device_id[: -len(COMPUTED_SUFFIX)] if device_id.endswith(COMPUTED_SUFFIX) else device_id
+
+
+def _group(device_id: str) -> str:
+    """Which strap a stored device id belongs to.
+
+    NOOP keeps WHOOP history under the canonical id "my-whoop" (and computed scores under
+    "my-whoop-noop") forever, while a strap that was removed and added again records live data under
+    its own "whoop-<serial>" id; the app's screens read the union of both (Repository.importedReadIds /
+    computedReadIds). So every WHOOP id from one phone is one strap here too, or the same night and the
+    same score would show up split across two devices that disagree.
+    """
+    base = _base(device_id)
+    if base == "my-whoop" or base.lower().startswith("whoop-"):
+        return WHOOP_GROUP
+    return base
+
+
+def _priority(device_id: str) -> int:
+    """Lower wins a same-day / same-start tie: computed before imported (the app's own scores are what
+    its screens show for a strap-only user), and within each, the strap's own id before "my-whoop",
+    matching the app's active-strap-first read order."""
+    computed = device_id.endswith(COMPUTED_SUFFIX)
+    canonical = _base(device_id) == "my-whoop"
+    return (0 if computed else 2) + (1 if canonical else 0)
+
+
 @dataclass(frozen=True)
 class Strap:
-    """One strap as seen from one phone: NOOP keeps imported rows under ``id`` and its own computed
-    rows under ``id-noop``; both belong to the same strap."""
+    """One strap as seen from one phone (``source_id``)."""
 
     source_id: str
-    base_id: str
+    group: str
 
     @property
     def key(self) -> str:
-        return f"{self.source_id}_{self.base_id}"
-
-    @property
-    def device_ids(self) -> tuple[str, str]:
-        return (self.base_id + COMPUTED_SUFFIX, self.base_id)  # computed first: preferred on a tie
+        return f"{self.source_id}_{self.group}"
 
     @property
     def label(self) -> str:
-        base = self.base_id
-        if base == "my-whoop":
-            name = "WHOOP"
-        elif base.lower().startswith("whoop-"):
-            name = "WHOOP " + base[6:]
-        else:
-            name = base
+        name = "WHOOP" if self.group == WHOOP_GROUP else self.group
         return f"{name} ({self.source_id[:4]})"
 
 
 def strap_for(source_id: str, device_id: str) -> Strap:
-    base = device_id[: -len(COMPUTED_SUFFIX)] if device_id.endswith(COMPUTED_SUFFIX) else device_id
-    return Strap(source_id, base)
+    return Strap(source_id, _group(device_id))
 
 
 def _rows(runtime: NoopRuntime, strap: Strap, stream: str) -> list[tuple[int, dict[str, Any]]]:
     """(priority, row) for every row of ``stream`` belonging to ``strap``; lower priority wins ties."""
-    priorities = {device_id: p for p, device_id in enumerate(strap.device_ids)}
     out: list[tuple[int, dict[str, Any]]] = []
     for key, rows in runtime_rows(runtime).items():
         src, dev, st = parse_scope_key(key)
-        if src == strap.source_id and st == stream and dev in priorities:
-            out.extend((priorities[dev], r) for r in rows.values())
+        if src == strap.source_id and st == stream and _group(dev) == strap.group:
+            out.extend((_priority(dev), r) for r in rows.values())
     return out
 
 
@@ -214,10 +233,25 @@ def known_straps(runtime: NoopRuntime) -> set[Strap]:
     return {strap_for(src, dev) for src, dev, _ in map(parse_scope_key, runtime_rows(runtime))}
 
 
+def _remove_split_devices(hass: HomeAssistant, entry: NoopConfigEntry) -> None:
+    """0.1.0 made one device per stored WHOOP id ("<source>_my-whoop", "<source>_whoop-<serial>");
+    those are now one device ("<source>_whoop"). Drop the old ones (their entities go with them)."""
+    registry = dr.async_get(hass)
+    for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
+        for domain, ident in device.identifiers:
+            if domain != DOMAIN or "_" not in ident:
+                continue
+            suffix = ident.split("_", 1)[1]
+            if _group(suffix) != suffix:
+                registry.async_update_device(device.id, remove_config_entry_id=entry.entry_id)
+                break
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: NoopConfigEntry,
                             async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     runtime = entry.runtime_data
     added: set[Strap] = set()
+    _remove_split_devices(hass, entry)
 
     @callback
     def add_new() -> None:

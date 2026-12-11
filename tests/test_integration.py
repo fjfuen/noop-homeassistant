@@ -89,13 +89,13 @@ async def test_push_creates_sensors_and_updates_them(hass: HomeAssistant, hass_c
                    "deviceId": "whoop-4C0810001-noop", "endCursor": None, "acceptedRows": 2, "status": "accepted"}
     await hass.async_block_till_done()
 
-    recovery = hass.states.get("sensor.noop_whoop_4c0810001_3a34_recovery")
+    recovery = hass.states.get("sensor.noop_whoop_3a34_recovery")
     assert recovery is not None, sorted(hass.states.async_entity_ids("sensor"))
     assert recovery.state == "72"
     assert recovery.attributes["day"] == "2026-12-10"
-    hrv = hass.states.get("sensor.noop_whoop_4c0810001_3a34_hrv")
+    hrv = hass.states.get("sensor.noop_whoop_3a34_hrv")
     assert hrv.state == "41.2" or hrv.state == "41.3"
-    assert hass.states.get("sensor.noop_whoop_4c0810001_3a34_sleep_efficiency").state == "90"
+    assert hass.states.get("sensor.noop_whoop_3a34_sleep_efficiency").state == "90"
 
     # Gzip works, and a newer push for the same day replaces the value.
     body2, _ = batch("dailyMetric", [{"key": {"day": "2026-12-10"}, "data": {"recovery": 80.0}}],
@@ -103,7 +103,7 @@ async def test_push_creates_sensors_and_updates_them(hass: HomeAssistant, hass_c
     resp = await client.post(API_PATH, data=gzip.compress(body2), headers={**POST_HDR, "Content-Encoding": "gzip"})
     assert resp.status == 200
     await hass.async_block_till_done()
-    assert hass.states.get("sensor.noop_whoop_4c0810001_3a34_recovery").state == "80"
+    assert hass.states.get("sensor.noop_whoop_3a34_recovery").state == "80"
 
     # Sleep and workout sensors.
     body3, _ = batch("sleepSession", [{"key": {"startTs": 1796869000},
@@ -115,8 +115,8 @@ async def test_push_creates_sensors_and_updates_them(hass: HomeAssistant, hass_c
                      1796796000, 1796968800)
     assert (await client.post(API_PATH, data=body4, headers=POST_HDR)).status == 200
     await hass.async_block_till_done()
-    assert hass.states.get("sensor.noop_whoop_4c0810001_3a34_last_sleep_end").state == "2026-12-10T08:56:40+00:00"
-    workout = hass.states.get("sensor.noop_whoop_4c0810001_3a34_last_workout")
+    assert hass.states.get("sensor.noop_whoop_3a34_last_sleep_end").state == "2026-12-10T08:56:40+00:00"
+    workout = hass.states.get("sensor.noop_whoop_3a34_last_workout")
     assert workout.state == "Running"
     assert workout.attributes["duration_min"] == 60.0
 
@@ -140,7 +140,49 @@ async def test_data_survives_reload(hass: HomeAssistant, hass_client_no_auth) ->
     assert (await client.post(API_PATH, data=body, headers=POST_HDR)).status == 200
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
-    assert hass.states.get("sensor.noop_whoop_4c0810001_3a34_recovery").state == "66"
+    assert hass.states.get("sensor.noop_whoop_3a34_recovery").state == "66"
     # A retry of the same batch after reload returns the same acknowledgement.
     resp = await client.post(API_PATH, data=body, headers=POST_HDR)
     assert resp.status == 200
+
+
+async def test_whoop_ids_from_one_phone_are_one_device(hass: HomeAssistant, hass_client_no_auth) -> None:
+    """The app keeps scores under my-whoop(-noop) and a re-added strap's live data under whoop-<serial>;
+    both are one strap. Devices left by 0.1.0's per-id split are removed."""
+    from homeassistant.helpers import device_registry as dr
+
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_TOKEN: TOKEN}, unique_id=DOMAIN)
+    entry.add_to_hass(hass)
+    registry = dr.async_get(hass)
+    for old in ("my-whoop", "whoop-4C0810001"):
+        registry.async_get_or_create(config_entry_id=entry.entry_id, identifiers={(DOMAIN, f"{SRC}_{old}")})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert dr.async_entries_for_config_entry(registry, entry.entry_id) == []
+
+    client = await hass_client_no_auth()
+    pushes = [
+        batch("dailyMetric", [{"key": {"day": "2026-12-08"}, "data": {"strain": 39.0}}],
+              "2026-11-27", "2026-12-11", device="whoop-4C0810001-noop"),
+        batch("dailyMetric", [{"key": {"day": "2026-12-10"}, "data": {"strain": 43.5, "recovery": 37.0}}],
+              "2026-11-27", "2026-12-11", device="my-whoop-noop"),
+        batch("sleepSession", [{"key": {"startTs": 1796535360}, "data": {"endTs": 1796560320, "userEdited": False}}],
+              1795672800, 1796968800, device="whoop-4C0810001-noop"),
+        batch("sleepSession", [{"key": {"startTs": 1796881080}, "data": {"endTs": 1796905260, "userEdited": False,
+                                                                        "efficiency": 0.95}}],
+              1795672800, 1796968800, device="my-whoop-noop"),
+        batch("workout", [{"key": {"startTs": 1796500000, "sport": "Row machine"},
+                           "data": {"endTs": 1796502000, "source": "noop"}}],
+              1795672800, 1796968800, device="whoop-4C0810001"),
+    ]
+    for body, _ in pushes:
+        assert (await client.post(API_PATH, data=body, headers=POST_HDR)).status == 200
+    await hass.async_block_till_done()
+
+    devices = dr.async_entries_for_config_entry(registry, entry.entry_id)
+    assert [d.name for d in devices] == [f"NOOP WHOOP ({SRC[:4]})"]
+    assert hass.states.get("sensor.noop_whoop_3a34_strain").state == "43.5"
+    assert hass.states.get("sensor.noop_whoop_3a34_recovery").state == "37"
+    assert hass.states.get("sensor.noop_whoop_3a34_last_sleep_end").state == "2026-12-10T12:21:00+00:00"
+    assert hass.states.get("sensor.noop_whoop_3a34_last_sleep_efficiency").state == "95"
+    assert hass.states.get("sensor.noop_whoop_3a34_last_workout").state == "Row machine"
