@@ -22,6 +22,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import NoopConfigEntry, NoopRuntime, runtime_rows
 from .const import COMPUTED_SUFFIX, DOMAIN, SIGNAL_DATA_UPDATED
+from .alarm_entity import WEEKDAYS, NoopAlarmEntity, setup_alarm_platform
 from .receiver import parse_scope_key
 
 
@@ -268,6 +269,34 @@ async def async_setup_entry(hass: HomeAssistant, entry: NoopConfigEntry,
         add_new()
 
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_DATA_UPDATED, on_update))
+    setup_alarm_platform(hass, entry, async_add_entities, lambda rt, source: [NextAlarmSensor(rt, source)])
+
+
+class NextAlarmSensor(NoopAlarmEntity, SensorEntity):
+    """When the strap alarm next fires, as the phone last reported it."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_icon = "mdi:alarm-check"
+
+    def __init__(self, runtime: NoopRuntime, source: str) -> None:
+        super().__init__(runtime, source, "next_alarm")
+
+    @property
+    def native_value(self) -> datetime | None:
+        if not self.alarm["enabled"] or self._runtime.alarms.pending(self._source):
+            return None
+        return _ts(self.phone.get("nextFireTs"))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        names = {day: name for day, name in WEEKDAYS}
+        custom = {names[int(day)]: f"{m // 60:02d}:{m % 60:02d}"
+                  for day, m in sorted((self.phone.get("overrides") or {}).items())}
+        return {
+            "waiting_for_phone": self._runtime.alarms.pending(self._source),
+            "custom_times_set_in_app": custom,
+            "last_check_in": _ts(self.phone.get("lastSeen")),
+        }
 
 
 class NoopSensor(SensorEntity):

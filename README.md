@@ -30,6 +30,28 @@ the same way, so you get one device with sensors:
 Daily sensors show the most recent day that has a value; the `day` attribute says which day that is.
 History is kept by Home Assistant's recorder like any other sensor.
 
+## Strap alarm (two-way, optional)
+
+If you turn on **Let Home Assistant change the alarm** in NOOP (Settings → Experimental → Self-hosted push),
+the WHOOP device also gets:
+
+| Entity | What it does |
+|---|---|
+| Alarm (switch) | turns the strap alarm on or off |
+| Alarm time (time) | the wake time |
+| Alarm on Monday … Sunday (switches, under Configuration) | which days it rings; all on = every day |
+| Next alarm (sensor) | when the strap will next buzz, as the phone last reported |
+
+Changes made in the app show up here, and changes made here are applied by the phone, which arms the strap.
+The phone checks in about every 5 minutes while the strap is connected, after each sync, and when you open
+NOOP, so an edit here takes effect within a few minutes. Until then the entities carry
+`waiting_for_phone: true` and Next alarm is unknown. If both sides change the alarm before the phone checks
+in, the Home Assistant change wins. Days given their own wake time in the app keep it; they are listed in
+Next alarm's `custom_times_set_in_app` attribute.
+
+The alarm uses its own endpoint, `/api/noop_push/alarm`, with the same token. It is the only thing the phone
+reads from Home Assistant.
+
 ## Install (HACS)
 
 1. HACS → **⋮ → Custom repositories** → add `https://github.com/fjfuen/noop-homeassistant`, category

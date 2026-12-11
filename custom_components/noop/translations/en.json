@@ -79,6 +79,40 @@
       },
       "last_workout": {
         "name": "Last workout"
+      },
+      "next_alarm": {
+        "name": "Next alarm"
+      }
+    },
+    "switch": {
+      "alarm": {
+        "name": "Alarm"
+      },
+      "alarm_monday": {
+        "name": "Alarm on Monday"
+      },
+      "alarm_tuesday": {
+        "name": "Alarm on Tuesday"
+      },
+      "alarm_wednesday": {
+        "name": "Alarm on Wednesday"
+      },
+      "alarm_thursday": {
+        "name": "Alarm on Thursday"
+      },
+      "alarm_friday": {
+        "name": "Alarm on Friday"
+      },
+      "alarm_saturday": {
+        "name": "Alarm on Saturday"
+      },
+      "alarm_sunday": {
+        "name": "Alarm on Sunday"
+      }
+    },
+    "time": {
+      "alarm_time": {
+        "name": "Alarm time"
       }
     }
   }
