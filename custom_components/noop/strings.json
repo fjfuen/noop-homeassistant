@@ -1,0 +1,85 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect the NOOP app",
+        "description": "In NOOP on your iPhone, open **Settings → Experimental → Self-hosted push**, turn it on and enter:\n\n**Endpoint:** `{url}`\n\n**Access token:** `{token}`\n\nCopy the token now; you can show it again later from this integration's **Configure** menu. Then select **Submit**. Sensors appear after the phone's first push."
+      }
+    },
+    "abort": {
+      "already_configured": "NOOP is already set up. Every phone uses the same endpoint and token."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "NOOP connection",
+        "description": "**Endpoint:** `{url}`\n\n**Access token:** `{token}`\n\nReplacing the token disconnects every phone until you enter the new one in NOOP.",
+        "data": {
+          "regenerate_token": "Replace the access token"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "recovery": {
+        "name": "Recovery"
+      },
+      "strain": {
+        "name": "Strain"
+      },
+      "hrv": {
+        "name": "HRV"
+      },
+      "resting_hr": {
+        "name": "Resting heart rate"
+      },
+      "sleep_duration": {
+        "name": "Sleep duration"
+      },
+      "sleep_efficiency": {
+        "name": "Sleep efficiency"
+      },
+      "deep_sleep": {
+        "name": "Deep sleep"
+      },
+      "rem_sleep": {
+        "name": "REM sleep"
+      },
+      "light_sleep": {
+        "name": "Light sleep"
+      },
+      "disturbances": {
+        "name": "Sleep disturbances"
+      },
+      "respiratory_rate": {
+        "name": "Respiratory rate"
+      },
+      "spo2": {
+        "name": "Blood oxygen"
+      },
+      "skin_temperature": {
+        "name": "Skin temperature"
+      },
+      "steps": {
+        "name": "Steps"
+      },
+      "active_energy": {
+        "name": "Active energy"
+      },
+      "last_sleep_start": {
+        "name": "Last sleep start"
+      },
+      "last_sleep_end": {
+        "name": "Last sleep end"
+      },
+      "last_sleep_efficiency": {
+        "name": "Last sleep efficiency"
+      },
+      "last_workout": {
+        "name": "Last workout"
+      }
+    }
+  }
+}
